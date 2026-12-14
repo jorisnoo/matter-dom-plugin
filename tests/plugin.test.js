@@ -508,3 +508,21 @@ test("run is idempotent and can restart after stop", (t) => {
     RenderDom.stop(render);
     assert.equal(pending.size, 0);
 });
+
+test("destroy detaches an owned mouse after rebinding", () => {
+    const first = new MouseTarget();
+    const second = new MouseTarget();
+    const mc = DomMouseConstraint.create(Engine.create(), { element: first });
+    const third = new MouseTarget();
+    Mouse.setElement(mc.mouse, second);
+    Mouse.setElement(mc.mouse, third);
+    assert.equal(getEventListeners(second, "wheel").length, 0);
+    assert.equal(getEventListeners(third, "wheel").length, 1);
+    DomMouseConstraint.destroy(mc);
+    for (const target of [first, second, third]) {
+        const wheel = new Event("wheel", { cancelable: true });
+        target.dispatchEvent(wheel);
+        assert.equal(wheel.defaultPrevented, false);
+        assert.equal(getEventListeners(target, "touchstart").length, 0);
+    }
+});

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [2.0.4] - 2026-12-14
+
+### Fixed
+
+- Disconnect every previous mouse target when a drag constraint changes elements, even on older Matter.js releases. Destroying a constraint leaves caller-supplied mice connected.
+
 ## [2.0.3] - 2026-11-19
 
 ### Fixed

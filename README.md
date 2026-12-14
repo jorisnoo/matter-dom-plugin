@@ -20,7 +20,7 @@ Since v2 the modules are plain ES module exports instead of a `Matter.use()` plu
 ## Install
 
 ```
-npm install github:jorisnoo/matter-dom-plugin#2.0.3 github:jorisnoo/matter-js#1.0.2
+npm install github:jorisnoo/matter-dom-plugin#2.0.4 github:jorisnoo/matter-js#1.0.3
 ```
 
 Both packages come from tagged GitHub forks. The registry's `matter-dom-plugin` package uses the older v1 API.

@@ -39,6 +39,45 @@ const releaseBody = (mouseConstraint) => {
     }
 };
 
+const detachMouse = (mouse, element) => {
+    element.removeEventListener("mousemove", mouse.mousemove);
+    element.removeEventListener("mousedown", mouse.mousedown);
+    element.removeEventListener("mouseup", mouse.mouseup);
+    element.removeEventListener("wheel", mouse.mousewheel);
+    element.removeEventListener("touchmove", mouse.mousemove);
+    element.removeEventListener("touchstart", mouse.mousedown);
+    element.removeEventListener("touchend", mouse.mouseup);
+    Mouse.clearSourceEvents(mouse);
+    mouse.button = -1;
+};
+
+// Older Matter releases assign mouse.element without detaching listeners.
+// Observe only our own mouse so even multiple rebinds between ticks are safe.
+const ownMouse = (mouse) => {
+    let element = mouse.element;
+    Object.defineProperty(mouse, "element", {
+        configurable: true,
+        enumerable: true,
+        get: () => element,
+        set(next) {
+            if (next !== element) {
+                detachMouse(mouse, element);
+                element = next;
+            }
+        },
+    });
+
+    return () => {
+        detachMouse(mouse, element);
+        Object.defineProperty(mouse, "element", {
+            configurable: true,
+            enumerable: true,
+            writable: true,
+            value: element,
+        });
+    };
+};
+
 DomMouseConstraint.create = function (engine, options = {}) {
     const {
         mouse: suppliedMouse,
@@ -47,7 +86,7 @@ DomMouseConstraint.create = function (engine, options = {}) {
         ...restOptions
     } = options;
     let mouse = suppliedMouse ?? engine.mouse;
-    let ownedMouseElement = null;
+    let disposeMouse = null;
 
     if (!mouse) {
         const target = element ?? engine.render?.canvas;
@@ -59,7 +98,7 @@ DomMouseConstraint.create = function (engine, options = {}) {
                 "MouseConstraint.create: options.mouse was undefined, options.element was undefined, may not function as expected",
             );
         }
-        ownedMouseElement = mouse.element;
+        disposeMouse = ownMouse(mouse);
     }
 
     const constraint = Constraint.create({
@@ -106,7 +145,7 @@ DomMouseConstraint.create = function (engine, options = {}) {
 
     domMouseConstraint._engine = engine;
     domMouseConstraint._beforeUpdateHandler = beforeUpdateHandler;
-    domMouseConstraint._ownedMouseElement = ownedMouseElement;
+    domMouseConstraint._disposeMouse = disposeMouse;
 
     Events.on(engine, "beforeUpdate", beforeUpdateHandler);
 
@@ -195,19 +234,8 @@ DomMouseConstraint.destroy = function (mouseConstraint) {
     mouseConstraint._beforeUpdateHandler = null;
     Composite.remove(engine.world, mouseConstraint.constraint, true);
 
-    const element = mouseConstraint._ownedMouseElement;
-    if (element) {
-        const { mouse } = mouseConstraint;
-        element.removeEventListener("mousemove", mouse.mousemove);
-        element.removeEventListener("mousedown", mouse.mousedown);
-        element.removeEventListener("mouseup", mouse.mouseup);
-        element.removeEventListener("wheel", mouse.mousewheel);
-        element.removeEventListener("touchmove", mouse.mousemove);
-        element.removeEventListener("touchstart", mouse.mousedown);
-        element.removeEventListener("touchend", mouse.mouseup);
-        Mouse.clearSourceEvents(mouse);
-        mouseConstraint._ownedMouseElement = null;
-    }
+    mouseConstraint._disposeMouse?.();
+    mouseConstraint._disposeMouse = null;
 
     releaseBody(mouseConstraint);
 };

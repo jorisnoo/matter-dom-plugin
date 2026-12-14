@@ -1,7 +1,7 @@
 {
   "name": "matter-dom-plugin",
   "description": "Apply matter.js physics to DOM elements",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "private": true,
   "type": "module",
   "main": "src/matter-dom-plugin.js",
@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "matter-js": "github:jorisnoo/matter-js#1.0.2",
+    "matter-js": "github:jorisnoo/matter-js#1.0.3",
     "prettier": "^3.9.10"
   },
   "peerDependencies": {
