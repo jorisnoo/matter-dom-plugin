@@ -26,9 +26,6 @@
     "physics",
     "dom"
   ],
-  "engines": {
-    "node": "^26.0.0"
-  },
   "scripts": {
     "test": "node --test",
     "lint": "prettier --write \"src/**/*.js\" \"tests/**/*.js\"",

@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
+import { execSync } from "node:child_process";
 import { test } from "node:test";
 import { build } from "esbuild";
+
+test("the browser package allows strict installs on Node.js 24", () => {
+    // Ask npm whether a declared engine range excludes the consumer runtime.
+    const excluded = execSync(
+        'npm query --offline ":root:attr(engines, [node]):not(:semver(24.24.0, :attr(engines, [node])))"',
+    );
+    assert.equal(JSON.parse(excluded).length, 0);
+});
 
 test("a browser bundle uses one engine and tree-shakes the canvas renderer", async () => {
     const { outputFiles, metafile } = await build({
