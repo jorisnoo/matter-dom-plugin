@@ -15,7 +15,7 @@ npm test
 npm run lint:check
 ```
 
-Install the project’s normal dependencies first. The helper runs these checks when publishing; dry-run prints them without executing them. Run any additional checks needed for the changed behavior before committing.
+Use Node.js 26 and run `npm ci` first. The helper runs these checks when publishing; dry-run prints them without executing them. Run any additional checks needed for the changed behavior before committing.
 
 ## Release
 

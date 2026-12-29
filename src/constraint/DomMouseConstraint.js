@@ -12,6 +12,20 @@ import {
 
 const DomMouseConstraint = {};
 
+// Matter uses button 0 for both mouse and touch. A new press can arrive
+// between ticks, before we have saved its identifier for the next tick.
+const activeTouchId = ({ mouse, _touchId }) => {
+    if (mouse.button !== 0) {
+        return null;
+    }
+    const { mousedown } = mouse.sourceEvents;
+    if (!mousedown) {
+        return _touchId;
+    }
+    const touch = mousedown.changedTouches?.[0];
+    return touch ? touch.identifier : null;
+};
+
 const _triggerEvents = function (mouseConstraint) {
     const { mouse } = mouseConstraint;
     const mouseEvents = mouse.sourceEvents;
@@ -25,7 +39,10 @@ const _triggerEvents = function (mouseConstraint) {
         }
     }
 
-    // reset the mouse state ready for the next step
+    // Keep only the active touch identifier when Matter clears the events.
+    if (mouseConstraint._disposeMouse) {
+        mouseConstraint._touchId = activeTouchId(mouseConstraint);
+    }
     Mouse.clearSourceEvents(mouse);
 };
 
@@ -51,23 +68,103 @@ const detachMouse = (mouse, element) => {
     mouse.button = -1;
 };
 
+// Matter's mouse only hears events that reach its element and has no
+// touchcancel handler, so a press can outlive the pointer. End the presses it
+// misses and stop the browser from taking over the drag of a body's element.
+const watchPress = (mouseConstraint, element) => {
+    const { mouse } = mouseConstraint;
+    const page = element.ownerDocument;
+    mouseConstraint._touchId = null;
+
+    const mouseup = (event) => {
+        if (
+            mouse.button !== -1 &&
+            mouse.button === event.button &&
+            activeTouchId(mouseConstraint) === null
+        ) {
+            mouse.mouseup(event);
+        }
+    };
+    const mousemove = (event) => {
+        // The release was lost, for example to another window or a native
+        // drag. Browsers that do not report buttons are left alone.
+        if (
+            mouse.button === 0 &&
+            activeTouchId(mouseConstraint) === null &&
+            event.buttons !== undefined &&
+            !(event.buttons & 1)
+        ) {
+            mouse.button = -1;
+        }
+    };
+    const touchcancel = (event) => {
+        const id = activeTouchId(mouseConstraint);
+        if (
+            id !== null &&
+            Array.from(event.changedTouches).some(
+                (touch) => touch.identifier === id,
+            )
+        ) {
+            mouse.button = -1;
+            mouseConstraint._touchId = null;
+        }
+    };
+    const dragstart = (event) => {
+        const isBodyElement = Composite.allBodies(
+            mouseConstraint._engine.world,
+        ).some(
+            (body) =>
+                Detector.canCollide(
+                    body.collisionFilter,
+                    mouseConstraint.collisionFilter,
+                ) &&
+                body.parts.some((part) =>
+                    part.Dom?.element?.contains?.(event.target),
+                ),
+        );
+        if (isBodyElement) {
+            event.preventDefault();
+        }
+    };
+
+    // Capture on the document so a release still arrives when it happens
+    // outside the element or a page handler stops it from bubbling.
+    page.addEventListener("mouseup", mouseup, true);
+    page.addEventListener("mousemove", mousemove, true);
+    element.addEventListener("touchcancel", touchcancel);
+    element.addEventListener("dragstart", dragstart);
+
+    return () => {
+        mouseConstraint._touchId = null;
+        page.removeEventListener("mouseup", mouseup, true);
+        page.removeEventListener("mousemove", mousemove, true);
+        element.removeEventListener("touchcancel", touchcancel);
+        element.removeEventListener("dragstart", dragstart);
+    };
+};
+
 // Older Matter releases assign mouse.element without detaching listeners.
 // Observe only our own mouse so even multiple rebinds between ticks are safe.
-const ownMouse = (mouse) => {
+const ownMouse = (mouseConstraint) => {
+    const { mouse } = mouseConstraint;
     let element = mouse.element;
+    let unwatch = watchPress(mouseConstraint, element);
     Object.defineProperty(mouse, "element", {
         configurable: true,
         enumerable: true,
         get: () => element,
         set(next) {
             if (next !== element) {
+                unwatch();
                 detachMouse(mouse, element);
                 element = next;
+                unwatch = watchPress(mouseConstraint, element);
             }
         },
     });
 
     return () => {
+        unwatch();
         detachMouse(mouse, element);
         Object.defineProperty(mouse, "element", {
             configurable: true,
@@ -86,9 +183,9 @@ DomMouseConstraint.create = function (engine, options = {}) {
         ...restOptions
     } = options;
     let mouse = suppliedMouse ?? engine.mouse;
-    let disposeMouse = null;
+    const ownsMouse = !mouse;
 
-    if (!mouse) {
+    if (ownsMouse) {
         const target = element ?? engine.render?.canvas;
         if (target) {
             mouse = Mouse.create(target);
@@ -98,7 +195,6 @@ DomMouseConstraint.create = function (engine, options = {}) {
                 "MouseConstraint.create: options.mouse was undefined, options.element was undefined, may not function as expected",
             );
         }
-        disposeMouse = ownMouse(mouse);
     }
 
     const constraint = Constraint.create({
@@ -145,7 +241,9 @@ DomMouseConstraint.create = function (engine, options = {}) {
 
     domMouseConstraint._engine = engine;
     domMouseConstraint._beforeUpdateHandler = beforeUpdateHandler;
-    domMouseConstraint._disposeMouse = disposeMouse;
+    domMouseConstraint._disposeMouse = ownsMouse
+        ? ownMouse(domMouseConstraint)
+        : null;
 
     Events.on(engine, "beforeUpdate", beforeUpdateHandler);
 
