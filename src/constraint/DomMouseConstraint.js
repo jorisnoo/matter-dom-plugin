@@ -53,7 +53,7 @@ const detachMouse = (mouse, element) => {
 
 // Matter's mouse only hears events that reach its element and has no
 // touchcancel handler, so a press can outlive the pointer. End the presses it
-// misses.
+// misses and stop the browser from taking over the drag of a body's element.
 const watchPress = (mouseConstraint, element) => {
     const { mouse } = mouseConstraint;
     const page = element.ownerDocument;
@@ -77,17 +77,36 @@ const watchPress = (mouseConstraint, element) => {
     const touchcancel = () => {
         mouse.button = -1;
     };
+    const dragstart = (event) => {
+        const isBodyElement = Composite.allBodies(
+            mouseConstraint._engine.world,
+        ).some(
+            (body) =>
+                Detector.canCollide(
+                    body.collisionFilter,
+                    mouseConstraint.collisionFilter,
+                ) &&
+                body.parts.some((part) =>
+                    part.Dom?.element?.contains?.(event.target),
+                ),
+        );
+        if (isBodyElement) {
+            event.preventDefault();
+        }
+    };
 
     // Capture on the document so a release still arrives when it happens
     // outside the element or a page handler stops it from bubbling.
     page.addEventListener("mouseup", mouseup, true);
     page.addEventListener("mousemove", mousemove, true);
     element.addEventListener("touchcancel", touchcancel);
+    element.addEventListener("dragstart", dragstart);
 
     return () => {
         page.removeEventListener("mouseup", mouseup, true);
         page.removeEventListener("mousemove", mousemove, true);
         element.removeEventListener("touchcancel", touchcancel);
+        element.removeEventListener("dragstart", dragstart);
     };
 };
 

@@ -96,7 +96,9 @@ mouse.element.removeEventListener('touchend', mouse.mouseup);
 
 A drag ends when the visitor lets go anywhere on the page, not only over the scene. It also ends when the browser cancels a touch, and on the next mouse move with the primary button up if the page never saw the release. For this the constraint listens for `mouseup` and `mousemove` on the scene's document and for `touchcancel` on the scene, without blocking any of them.
 
-A mouse you pass as `mouse` or set as `engine.mouse` gets none of these extra listeners. Handle releases outside its element and `touchcancel` yourself.
+Images, links and selected text inside a body's element follow the pointer like any other body: the constraint cancels the browser's own drag (`dragstart`) for them. Letting go of a dragged link over itself still counts as a click, so cancel that click in your own handler if a drag should not follow the link.
+
+A mouse you pass as `mouse` or set as `engine.mouse` gets none of these extra listeners. Handle releases outside its element, `touchcancel` and `dragstart` yourself.
 
 When unmounting the scene, call `DomMouseConstraint.destroy(mouseConstraint)`, `RenderDom.stop(render)` and `Runner.stop(runner)`.
 

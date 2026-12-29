@@ -70,6 +70,7 @@ function pressListeners(target) {
         [target.ownerDocument, "mouseup"],
         [target.ownerDocument, "mousemove"],
         [target, "touchcancel"],
+        [target, "dragstart"],
     ].map(([owner, type]) => getEventListeners(owner, type).length);
     return new Set(counts).size === 1 ? counts[0] : counts;
 }
@@ -660,4 +661,53 @@ test("a drag ends when the release misses the scene or the touch is cancelled", 
         assert.equal(names.length, relaysMouseup ? 3 : 2, label);
         DomMouseConstraint.destroy(mc);
     }
+});
+
+test("the browser's own drag is cancelled only for elements the constraint can drag", () => {
+    const { engine, render } = scene();
+    const node = (...children) => ({
+        ...element(),
+        contains(other) {
+            return other === this || children.includes(other);
+        },
+    });
+    const label = {};
+    const image = node();
+    const link = node(label);
+    const part = node();
+    const filtered = node();
+    const loose = node();
+    Composite.add(engine.world, [
+        block(render, 120, 120, { Dom: { render, element: image } }),
+        block(render, 300, 120, { Dom: { render, element: link } }),
+        Body.create({
+            parts: [
+                block(render, 120, 300, { Dom: { render, element: part } }),
+                block(render, 300, 300),
+            ],
+        }),
+        block(render, 480, 120, {
+            Dom: { render, element: filtered },
+            collisionFilter: { category: 2 },
+        }),
+    ]);
+    const target = new MouseTarget();
+    const mc = DomMouseConstraint.create(engine, {
+        element: target,
+        collisionFilter: { mask: 1 },
+    });
+    const dragstart = (from) => {
+        const event = new Event("dragstart", { cancelable: true });
+        Object.defineProperty(event, "target", { value: from });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+    };
+
+    assert.equal(dragstart(image), true);
+    assert.equal(dragstart(label), true, "a child of a body element");
+    assert.equal(dragstart(part), true, "a compound part");
+    assert.equal(dragstart(filtered), false, "a body the mask excludes");
+    assert.equal(dragstart(loose), false, "an element without a body");
+    DomMouseConstraint.destroy(mc);
+    assert.equal(dragstart(image), false);
 });
