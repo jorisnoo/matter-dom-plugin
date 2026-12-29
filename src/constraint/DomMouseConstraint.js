@@ -12,6 +12,20 @@ import {
 
 const DomMouseConstraint = {};
 
+// Matter uses button 0 for both mouse and touch. A new press can arrive
+// between ticks, before we have saved its identifier for the next tick.
+const activeTouchId = ({ mouse, _touchId }) => {
+    if (mouse.button !== 0) {
+        return null;
+    }
+    const { mousedown } = mouse.sourceEvents;
+    if (!mousedown) {
+        return _touchId;
+    }
+    const touch = mousedown.changedTouches?.[0];
+    return touch ? touch.identifier : null;
+};
+
 const _triggerEvents = function (mouseConstraint) {
     const { mouse } = mouseConstraint;
     const mouseEvents = mouse.sourceEvents;
@@ -25,7 +39,10 @@ const _triggerEvents = function (mouseConstraint) {
         }
     }
 
-    // reset the mouse state ready for the next step
+    // Keep only the active touch identifier when Matter clears the events.
+    if (mouseConstraint._disposeMouse) {
+        mouseConstraint._touchId = activeTouchId(mouseConstraint);
+    }
     Mouse.clearSourceEvents(mouse);
 };
 
@@ -57,9 +74,14 @@ const detachMouse = (mouse, element) => {
 const watchPress = (mouseConstraint, element) => {
     const { mouse } = mouseConstraint;
     const page = element.ownerDocument;
+    mouseConstraint._touchId = null;
 
     const mouseup = (event) => {
-        if (mouse.button !== -1) {
+        if (
+            mouse.button !== -1 &&
+            mouse.button === event.button &&
+            activeTouchId(mouseConstraint) === null
+        ) {
             mouse.mouseup(event);
         }
     };
@@ -68,14 +90,24 @@ const watchPress = (mouseConstraint, element) => {
         // drag. Browsers that do not report buttons are left alone.
         if (
             mouse.button === 0 &&
+            activeTouchId(mouseConstraint) === null &&
             event.buttons !== undefined &&
             !(event.buttons & 1)
         ) {
             mouse.button = -1;
         }
     };
-    const touchcancel = () => {
-        mouse.button = -1;
+    const touchcancel = (event) => {
+        const id = activeTouchId(mouseConstraint);
+        if (
+            id !== null &&
+            Array.from(event.changedTouches).some(
+                (touch) => touch.identifier === id,
+            )
+        ) {
+            mouse.button = -1;
+            mouseConstraint._touchId = null;
+        }
     };
     const dragstart = (event) => {
         const isBodyElement = Composite.allBodies(
@@ -103,6 +135,7 @@ const watchPress = (mouseConstraint, element) => {
     element.addEventListener("dragstart", dragstart);
 
     return () => {
+        mouseConstraint._touchId = null;
         page.removeEventListener("mouseup", mouseup, true);
         page.removeEventListener("mousemove", mousemove, true);
         element.removeEventListener("touchcancel", touchcancel);
