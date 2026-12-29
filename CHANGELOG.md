@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- End a drag when the mouse is released outside the scene, when the browser cancels a touch, or when the pointer next moves with the primary button up after a release the page never saw. The body used to stay attached to the pointer until the next click in the scene.
+
 ## [2.0.4] - 2026-12-14
 
 ### Fixed

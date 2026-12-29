@@ -18,9 +18,60 @@ function element(width = 60, height = 60) {
 }
 
 class MouseTarget extends EventTarget {
+    ownerDocument = new EventTarget();
+    clientWidth = 600;
+    clientHeight = 320;
     getAttribute() {
         return null;
     }
+    getBoundingClientRect() {
+        return { left: 0, top: 0 };
+    }
+}
+
+// Matter's mouse handlers read the scroll offset from these globals.
+function browserGlobals(t) {
+    const saved = ["document", "window"].map((name) => [
+        name,
+        Object.getOwnPropertyDescriptor(globalThis, name),
+    ]);
+    t.after(() => {
+        for (const [name, descriptor] of saved) {
+            if (descriptor) {
+                Object.defineProperty(globalThis, name, descriptor);
+            } else {
+                delete globalThis[name];
+            }
+        }
+    });
+    globalThis.document = { documentElement: {} };
+    globalThis.window = { pageXOffset: 0, pageYOffset: 0 };
+}
+
+function pointer(type, x = 120, y = 120, init = {}) {
+    return Object.assign(new Event(type, { cancelable: true }), {
+        pageX: x,
+        pageY: y,
+        button: 0,
+        ...init,
+    });
+}
+
+function touch(type, x = 120, y = 120) {
+    return Object.assign(new Event(type), {
+        changedTouches: [{ pageX: x, pageY: y }],
+    });
+}
+
+// How often create's own listeners, the ones besides Matter's, are attached:
+// one number when they all agree, otherwise the count for each.
+function pressListeners(target) {
+    const counts = [
+        [target.ownerDocument, "mouseup"],
+        [target.ownerDocument, "mousemove"],
+        [target, "touchcancel"],
+    ].map(([owner, type]) => getEventListeners(owner, type).length);
+    return new Set(counts).size === 1 ? counts[0] : counts;
 }
 
 function block(render, x = 120, y = 120, options = {}) {
@@ -416,6 +467,7 @@ test("supplied and engine mice are borrowed rather than disconnected", () => {
     ]) {
         const mc = DomMouseConstraint.create(engine, options);
         assert.equal(mc.mouse, expected);
+        assert.equal(pressListeners(expected.element), 0);
         DomMouseConstraint.destroy(mc);
         const wheel = new Event("wheel", { cancelable: true });
         expected.element.dispatchEvent(wheel);
@@ -462,10 +514,12 @@ test("created mice use the scene, canvas or document fallback and detach only th
         for (const [name, handler] of listeners) {
             assert.ok(getEventListeners(target, name).includes(handler));
         }
+        assert.equal(pressListeners(target), 1);
         DomMouseConstraint.destroy(mc);
         for (const [name, handler] of listeners) {
             assert.ok(!getEventListeners(target, name).includes(handler));
         }
+        assert.equal(pressListeners(target), 0);
         const wheel = new Event("wheel", { cancelable: true });
         target.dispatchEvent(wheel);
         assert.equal(wheel.defaultPrevented, false);
@@ -518,11 +572,92 @@ test("destroy detaches an owned mouse after rebinding", () => {
     Mouse.setElement(mc.mouse, third);
     assert.equal(getEventListeners(second, "wheel").length, 0);
     assert.equal(getEventListeners(third, "wheel").length, 1);
+    assert.equal(pressListeners(first), 0);
+    assert.equal(pressListeners(second), 0);
+    assert.equal(pressListeners(third), 1);
     DomMouseConstraint.destroy(mc);
     for (const target of [first, second, third]) {
         const wheel = new Event("wheel", { cancelable: true });
         target.dispatchEvent(wheel);
         assert.equal(wheel.defaultPrevented, false);
         assert.equal(getEventListeners(target, "touchstart").length, 0);
+        assert.equal(pressListeners(target), 0);
+    }
+});
+
+test("a drag ends when the release misses the scene or the touch is cancelled", (t) => {
+    browserGlobals(t);
+    for (const [label, press, end, relaysMouseup] of [
+        [
+            "mouse released below the scene",
+            pointer("mousedown"),
+            (target) =>
+                target.ownerDocument.dispatchEvent(
+                    pointer("mouseup", 300, 450),
+                ),
+            true,
+        ],
+        [
+            "pointer moves with no button after a lost release",
+            pointer("mousedown"),
+            (target) =>
+                target.ownerDocument.dispatchEvent(
+                    pointer("mousemove", 600, 100, { buttons: 0 }),
+                ),
+            false,
+        ],
+        [
+            "touch cancelled by the browser",
+            touch("touchstart"),
+            (target) => target.dispatchEvent(touch("touchcancel")),
+            false,
+        ],
+    ]) {
+        const { engine, render } = scene();
+        const body = block(render);
+        Composite.add(engine.world, body);
+        const target = new MouseTarget();
+        const mc = DomMouseConstraint.create(engine, { element: target });
+        const names = [];
+        Events.on(mc, "startdrag enddrag mouseup", ({ name }) =>
+            names.push(name),
+        );
+
+        // Nothing is pressed yet, so a release elsewhere is not ours.
+        target.ownerDocument.dispatchEvent(pointer("mouseup", 300, 450));
+        assert.equal(mc.mouse.sourceEvents.mouseup, null, label);
+
+        target.dispatchEvent(press);
+        Events.trigger(engine, "beforeUpdate");
+        assert.equal(mc.body, body, label);
+        // A held button, or a browser that reports none, keeps the drag.
+        for (const buttons of [1, 3, undefined]) {
+            target.ownerDocument.dispatchEvent(
+                pointer("mousemove", 200, 200, { buttons }),
+            );
+            Events.trigger(engine, "beforeUpdate");
+            assert.equal(mc.body, body, label);
+        }
+
+        end(target);
+        Events.trigger(engine, "beforeUpdate");
+        assert.equal(mc.mouse.button, -1, label);
+        assert.equal(mc.body, null, label);
+        assert.equal(mc.constraint.bodyB, null, label);
+        assert.deepEqual(
+            names,
+            ["startdrag", "enddrag", ...(relaysMouseup ? ["mouseup"] : [])],
+            label,
+        );
+        if (relaysMouseup) {
+            assert.deepEqual(mc.mouse.mouseupPosition, { x: 300, y: 450 });
+        }
+
+        // Moving back over the block without pressing must not pick it up.
+        target.dispatchEvent(pointer("mousemove", 120, 120, { buttons: 0 }));
+        Events.trigger(engine, "beforeUpdate");
+        assert.equal(mc.body, null, label);
+        assert.equal(names.length, relaysMouseup ? 3 : 2, label);
+        DomMouseConstraint.destroy(mc);
     }
 });
