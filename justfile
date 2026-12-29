@@ -21,3 +21,6 @@ lint-check:
 # Run all checks
 check: lint-check
     npm test
+
+# Run the checks GitHub runs, with the installed dependencies
+verify: check
