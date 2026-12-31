@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [2.1.0] - 2027-01-01
 
 ### Added
 
@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- A new press immediately after a release or cancellation can grab a different body before the next animation frame.
 - A fast drag selects the body under the initial press and keeps following the mouse outside the scene.
 - Removing a dragged body or its containing group ends the drag once. A replacement under the pointer stays put until the next press.
 
