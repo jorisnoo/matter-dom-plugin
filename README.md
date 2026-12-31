@@ -20,7 +20,7 @@ Since v2 the modules are plain ES module exports instead of a `Matter.use()` plu
 ## Install
 
 ```
-npm install github:jorisnoo/matter-dom-plugin#2.0.4 github:jorisnoo/matter-js#1.0.3
+npm install github:jorisnoo/matter-dom-plugin#2.0.6 github:jorisnoo/matter-js#1.1.1
 ```
 
 Both packages come from tagged GitHub forks. The registry's `matter-dom-plugin` package uses the older v1 API.
@@ -94,11 +94,11 @@ mouse.element.removeEventListener('touchmove', mouse.mousemove);
 mouse.element.removeEventListener('touchend', mouse.mouseup);
 ```
 
-A drag ends when the visitor lets go anywhere on the page, not only over the scene. It also ends when the browser cancels a touch, and on the next mouse move with the primary button up if the page never saw the release. For this the constraint listens for `mouseup` and `mousemove` on the scene's document and for `touchcancel` on the scene, without blocking any of them.
+A drag follows the finger or mouse button that started it. Releasing it anywhere on the page ends the drag. If the browser cancels that touch, the constraint fires `enddrag` without a `mouseup`. If the page misses a mouse release, the next move with the primary button up ends the drag.
 
 Images, links and selected text inside a body's element follow the pointer like any other body: the constraint cancels the browser's own drag (`dragstart`) for them. Letting go of a dragged link over itself still counts as a click, so cancel that click in your own handler if a drag should not follow the link.
 
-A mouse you pass as `mouse` or set as `engine.mouse` gets none of these extra listeners. Handle releases outside its element, `touchcancel` and `dragstart` yourself.
+A mouse you pass as `mouse` or set as `engine.mouse` gets none of these extra listeners. Its release behavior depends on the Matter.js version and the handlers you attach.
 
 When unmounting the scene, call `DomMouseConstraint.destroy(mouseConstraint)`, `RenderDom.stop(render)` and `Runner.stop(runner)`.
 
