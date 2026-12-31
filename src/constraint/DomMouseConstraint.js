@@ -23,7 +23,7 @@ const activeTouchId = ({ mouse, _touchId }) => {
         return _touchId;
     }
     const touch = mousedown.changedTouches?.[0];
-    return touch ? touch.identifier : null;
+    return touch ? (touch.identifier ?? 0) : null;
 };
 
 const _triggerEvents = function (mouseConstraint) {
@@ -56,6 +56,12 @@ const releaseBody = (mouseConstraint) => {
     }
 };
 
+const cancelPress = (mouse) => {
+    mouse.button = -1;
+    // Since 1.1 Matter listens for mouseup and blur on the window during a press.
+    Mouse._unwatchRelease?.(mouse);
+};
+
 const detachMouse = (mouse, element) => {
     element.removeEventListener("mousemove", mouse.mousemove);
     element.removeEventListener("mousedown", mouse.mousedown);
@@ -64,13 +70,12 @@ const detachMouse = (mouse, element) => {
     element.removeEventListener("touchmove", mouse.mousemove);
     element.removeEventListener("touchstart", mouse.mousedown);
     element.removeEventListener("touchend", mouse.mouseup);
+    element.removeEventListener("touchcancel", mouse.mouseup);
     Mouse.clearSourceEvents(mouse);
-    mouse.button = -1;
+    cancelPress(mouse);
 };
 
-// Matter's mouse only hears events that reach its element and has no
-// touchcancel handler, so a press can outlive the pointer. End the presses it
-// misses and stop the browser from taking over the drag of a body's element.
+// Keep document capture for releases outside the scene, including on Matter 1.0.
 const watchPress = (mouseConstraint, element) => {
     const { mouse } = mouseConstraint;
     const page = element.ownerDocument;
@@ -94,19 +99,7 @@ const watchPress = (mouseConstraint, element) => {
             event.buttons !== undefined &&
             !(event.buttons & 1)
         ) {
-            mouse.button = -1;
-        }
-    };
-    const touchcancel = (event) => {
-        const id = activeTouchId(mouseConstraint);
-        if (
-            id !== null &&
-            Array.from(event.changedTouches).some(
-                (touch) => touch.identifier === id,
-            )
-        ) {
-            mouse.button = -1;
-            mouseConstraint._touchId = null;
+            cancelPress(mouse);
         }
     };
     const dragstart = (event) => {
@@ -131,14 +124,13 @@ const watchPress = (mouseConstraint, element) => {
     // outside the element or a page handler stops it from bubbling.
     page.addEventListener("mouseup", mouseup, true);
     page.addEventListener("mousemove", mousemove, true);
-    element.addEventListener("touchcancel", touchcancel);
+    element.addEventListener("touchcancel", mouse.mouseup);
     element.addEventListener("dragstart", dragstart);
 
     return () => {
         mouseConstraint._touchId = null;
         page.removeEventListener("mouseup", mouseup, true);
         page.removeEventListener("mousemove", mousemove, true);
-        element.removeEventListener("touchcancel", touchcancel);
         element.removeEventListener("dragstart", dragstart);
     };
 };
@@ -148,6 +140,51 @@ const watchPress = (mouseConstraint, element) => {
 const ownMouse = (mouseConstraint) => {
     const { mouse } = mouseConstraint;
     let element = mouse.element;
+
+    // Matter 1.1 also binds mouseup to touchcancel and can invoke it from
+    // the window. Use one handler for all three paths, even after setElement.
+    const { mousedown, mousemove, mouseup } = mouse;
+    detachMouse(mouse, element);
+    const eventForPress = (event) => {
+        const id = activeTouchId(mouseConstraint);
+        const touches = event.changedTouches;
+        if (!touches) return id === null ? event : null;
+        if (id === null) return null;
+        if (!touches.length) return event.type === "touchmove" ? null : event;
+        for (const touch of touches) {
+            if ((touch.identifier ?? 0) !== id) continue;
+            if (touch === touches[0]) return event;
+            // Older engines read only the first changed touch. Give their
+            // coordinate handler the right point and retain the source event.
+            return {
+                changedTouches: [touch],
+                cancelable: event.cancelable,
+                preventDefault: () => event.preventDefault(),
+            };
+        }
+        return null;
+    };
+    mouse.mousedown = (event) => {
+        if (mouse.button !== 0) mousedown(event);
+    };
+    mouse.mousemove = (event) => {
+        const input = eventForPress(event);
+        if (!input) return;
+        mousemove(input);
+        if (input !== event) mouse.sourceEvents.mousemove = event;
+    };
+    mouse.mouseup = (event) => {
+        const input = eventForPress(event);
+        if (!input) return;
+        if (event.type === "touchcancel") {
+            cancelPress(mouse);
+            mouseConstraint._touchId = null;
+        } else if (event.changedTouches || event.button === mouse.button) {
+            mouseup(input);
+            if (input !== event) mouse.sourceEvents.mouseup = event;
+        }
+    };
+    Mouse.setElement(mouse, element);
     let unwatch = watchPress(mouseConstraint, element);
     Object.defineProperty(mouse, "element", {
         configurable: true,
@@ -166,6 +203,7 @@ const ownMouse = (mouseConstraint) => {
     return () => {
         unwatch();
         detachMouse(mouse, element);
+        Object.assign(mouse, { mousedown, mousemove, mouseup });
         Object.defineProperty(mouse, "element", {
             configurable: true,
             enumerable: true,

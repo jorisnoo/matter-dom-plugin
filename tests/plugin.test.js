@@ -466,10 +466,28 @@ test("supplied and engine mice are borrowed rather than disconnected", () => {
         [{ mouse: supplied }, supplied],
         [{}, engine.mouse],
     ]) {
+        const before = getEventListeners(expected.element, "touchcancel");
         const mc = DomMouseConstraint.create(engine, options);
         assert.equal(mc.mouse, expected);
-        assert.equal(pressListeners(expected.element), 0);
+        assert.deepEqual(
+            getEventListeners(expected.element, "touchcancel"),
+            before,
+        );
+        for (const name of ["mouseup", "mousemove"]) {
+            assert.equal(
+                getEventListeners(expected.element.ownerDocument, name).length,
+                0,
+            );
+        }
+        assert.equal(
+            getEventListeners(expected.element, "dragstart").length,
+            0,
+        );
         DomMouseConstraint.destroy(mc);
+        assert.deepEqual(
+            getEventListeners(expected.element, "touchcancel"),
+            before,
+        );
         const wheel = new Event("wheel", { cancelable: true });
         expected.element.dispatchEvent(wheel);
         assert.equal(wheel.defaultPrevented, true);
@@ -745,6 +763,42 @@ test("only cancellation of the dragging touch ends the drag", (t) => {
     assert.deepEqual(events, ["startdrag", "enddrag"]);
 });
 
+test("combined touch events use the original finger even when listed last", (t) => {
+    const { target, mc, tick } = dragScene(t);
+    target.dispatchEvent(touch("touchstart", 120, 120, 7));
+    tick();
+    target.dispatchEvent(touch("touchstart", 360, 300, 8));
+    for (const type of ["touchmove", "touchend"]) {
+        const event = touch(type, 360, 300, 8);
+        event.changedTouches.push({ pageX: 150, pageY: 120, identifier: 7 });
+        target.dispatchEvent(event);
+        assert.equal(
+            mc.mouse.sourceEvents[
+                type === "touchmove" ? "mousemove" : "mouseup"
+            ],
+            event,
+        );
+        tick();
+        assert.deepEqual(mc.mouse.position, { x: 150, y: 120 });
+    }
+    assert.equal(mc.mouse.button, -1);
+});
+
+test("a remaining finger cannot take over a finished drag", (t) => {
+    const { target, mc, tick, events } = dragScene(t);
+    target.dispatchEvent(touch("touchstart", 120, 120, 7));
+    tick();
+    target.dispatchEvent(touch("touchstart", 120, 120, 8));
+    target.dispatchEvent(touch("touchend", 120, 120, 7));
+    tick();
+    target.dispatchEvent(touch("touchmove", 120, 120, 8));
+    tick();
+    target.dispatchEvent(touch("touchend", 120, 120, 8));
+    tick();
+    assert.equal(mc.mouse.button, -1);
+    assert.deepEqual(events, ["startdrag", "enddrag", "mouseup"]);
+});
+
 test("rebinding during a touch lets the new scene recover a missed mouse release", (t) => {
     const { target, mc, body, tick, events } = dragScene(t);
     target.dispatchEvent(touch("touchstart"));
@@ -816,4 +870,41 @@ test("the browser's own drag is cancelled only for elements the constraint can d
     assert.equal(dragstart(loose), false, "an element without a body");
     DomMouseConstraint.destroy(mc);
     assert.equal(dragstart(image), false);
+});
+
+test("destroy during a press removes window listeners and leaves page handlers intact", (t) => {
+    const { target, mc, tick, events } = dragScene(t);
+    const win = new EventTarget();
+    target.ownerDocument.defaultView = win;
+    const outside = () => {};
+    win.addEventListener("mouseup", outside);
+    target.dispatchEvent(pointer("mousedown"));
+    tick();
+    DomMouseConstraint.destroy(mc);
+    assert.deepEqual(events, ["startdrag", "enddrag"]);
+    assert.deepEqual(getEventListeners(win, "mouseup"), [outside]);
+    assert.equal(getEventListeners(win, "blur").length, 0);
+    assert.equal(getEventListeners(target, "touchcancel").length, 0);
+});
+
+test("a rebound mouse ends only the active touch and never reports cancellation as mouseup", (t) => {
+    const { mc, tick, body, events } = dragScene(t);
+    const next = new MouseTarget();
+    const win = new EventTarget();
+    next.ownerDocument.defaultView = win;
+    Mouse.setElement(mc.mouse, next);
+    next.dispatchEvent(touch("touchstart", 120, 120, 7));
+    tick();
+    win.dispatchEvent(pointer("mouseup"));
+    next.dispatchEvent(touch("touchstart", 360, 200, 3));
+    next.dispatchEvent(touch("touchmove", 360, 210, 3));
+    next.dispatchEvent(touch("touchcancel", 360, 210, 3));
+    tick();
+    assert.equal(mc.body, body);
+    assert.deepEqual(mc.constraint.pointA, { x: 20, y: 20 });
+    next.dispatchEvent(touch("touchcancel", 120, 120, 7));
+    tick();
+    assert.deepEqual(events, ["startdrag", "enddrag"]);
+    assert.equal(getEventListeners(win, "blur").length, 0);
+    assert.equal(getEventListeners(win, "mouseup").length, 0);
 });
