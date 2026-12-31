@@ -763,6 +763,42 @@ test("only cancellation of the dragging touch ends the drag", (t) => {
     assert.deepEqual(events, ["startdrag", "enddrag"]);
 });
 
+test("combined touch events use the original finger even when listed last", (t) => {
+    const { target, mc, tick } = dragScene(t);
+    target.dispatchEvent(touch("touchstart", 120, 120, 7));
+    tick();
+    target.dispatchEvent(touch("touchstart", 360, 300, 8));
+    for (const type of ["touchmove", "touchend"]) {
+        const event = touch(type, 360, 300, 8);
+        event.changedTouches.push({ pageX: 150, pageY: 120, identifier: 7 });
+        target.dispatchEvent(event);
+        assert.equal(
+            mc.mouse.sourceEvents[
+                type === "touchmove" ? "mousemove" : "mouseup"
+            ],
+            event,
+        );
+        tick();
+        assert.deepEqual(mc.mouse.position, { x: 150, y: 120 });
+    }
+    assert.equal(mc.mouse.button, -1);
+});
+
+test("a remaining finger cannot take over a finished drag", (t) => {
+    const { target, mc, tick, events } = dragScene(t);
+    target.dispatchEvent(touch("touchstart", 120, 120, 7));
+    tick();
+    target.dispatchEvent(touch("touchstart", 120, 120, 8));
+    target.dispatchEvent(touch("touchend", 120, 120, 7));
+    tick();
+    target.dispatchEvent(touch("touchmove", 120, 120, 8));
+    tick();
+    target.dispatchEvent(touch("touchend", 120, 120, 8));
+    tick();
+    assert.equal(mc.mouse.button, -1);
+    assert.deepEqual(events, ["startdrag", "enddrag", "mouseup"]);
+});
+
 test("rebinding during a touch lets the new scene recover a missed mouse release", (t) => {
     const { target, mc, body, tick, events } = dragScene(t);
     target.dispatchEvent(touch("touchstart"));

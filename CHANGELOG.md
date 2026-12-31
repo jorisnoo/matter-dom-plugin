@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Keep a drag attached to the original finger or mouse button. Cancelling a touch ends its drag once without reporting a mouse release.
+- Keep a drag attached to the original finger or mouse button, even when multiple fingers move together. Lifting the first finger ends the drag. Cancelling a touch ends its drag once without reporting a mouse release.
 - Remove the extra touch and window listeners installed by Matter.js 1.1 when a scene changes elements or is destroyed during a drag. Caller-supplied mice stay connected.
 
 ## [2.0.5] - 2026-12-29

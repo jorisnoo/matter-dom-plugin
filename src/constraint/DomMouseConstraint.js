@@ -145,30 +145,43 @@ const ownMouse = (mouseConstraint) => {
     // the window. Use one handler for all three paths, even after setElement.
     const { mousedown, mousemove, mouseup } = mouse;
     detachMouse(mouse, element);
-    const matchesPress = (event) => {
+    const eventForPress = (event) => {
         const id = activeTouchId(mouseConstraint);
-        if (!event.changedTouches) return id === null;
-        if (id === null) return false;
-        return (
-            !event.changedTouches.length ||
-            Array.from(event.changedTouches).some(
-                (touch) => (touch.identifier ?? 0) === id,
-            )
-        );
+        const touches = event.changedTouches;
+        if (!touches) return id === null ? event : null;
+        if (id === null) return null;
+        if (!touches.length) return event.type === "touchmove" ? null : event;
+        for (const touch of touches) {
+            if ((touch.identifier ?? 0) !== id) continue;
+            if (touch === touches[0]) return event;
+            // Older engines read only the first changed touch. Give their
+            // coordinate handler the right point and retain the source event.
+            return {
+                changedTouches: [touch],
+                cancelable: event.cancelable,
+                preventDefault: () => event.preventDefault(),
+            };
+        }
+        return null;
     };
     mouse.mousedown = (event) => {
         if (mouse.button !== 0) mousedown(event);
     };
     mouse.mousemove = (event) => {
-        if (mouse.button !== 0 || matchesPress(event)) mousemove(event);
+        const input = eventForPress(event);
+        if (!input) return;
+        mousemove(input);
+        if (input !== event) mouse.sourceEvents.mousemove = event;
     };
     mouse.mouseup = (event) => {
-        if (!matchesPress(event)) return;
+        const input = eventForPress(event);
+        if (!input) return;
         if (event.type === "touchcancel") {
             cancelPress(mouse);
             mouseConstraint._touchId = null;
         } else if (event.changedTouches || event.button === mouse.button) {
-            mouseup(event);
+            mouseup(input);
+            if (input !== event) mouse.sourceEvents.mouseup = event;
         }
     };
     Mouse.setElement(mouse, element);
