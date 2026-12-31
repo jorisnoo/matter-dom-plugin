@@ -779,6 +779,20 @@ test("a release and a new press between ticks switch the held body", (t) => {
     assert.deepEqual(events, ["startdrag", "enddrag", "startdrag", "mouseup"]);
 });
 
+test("a new touch after cancellation can pick another body before the next tick", (t) => {
+    const { target, mc, body, tick, events } = dragScene(t);
+    const { render } = body.Dom;
+    const next = block(render, 300, 120);
+    Composite.add(render.engine.world, next);
+    target.dispatchEvent(touch("touchstart", 120, 120, 1));
+    tick();
+    target.dispatchEvent(touch("touchcancel", 120, 120, 1));
+    target.dispatchEvent(touch("touchstart", 300, 120, 2));
+    tick();
+    assert.equal(mc.body, next);
+    assert.deepEqual(events, ["startdrag", "enddrag", "startdrag"]);
+});
+
 test("a pointer grab measures the offset from the compound parent", () => {
     const { engine, render } = scene();
     const compound = Body.create({

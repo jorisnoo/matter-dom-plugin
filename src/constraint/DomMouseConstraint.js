@@ -302,7 +302,13 @@ DomMouseConstraint.update = function (mouseConstraint, bodies) {
         mouseConstraint._waitForRelease = false;
     }
     if (mouseConstraint._waitForRelease) return;
-    if (mouseConstraint.body && pressed && mouse.sourceEvents.mouseup) {
+    // An owned mouse ignores extra presses while held. A new press therefore
+    // ends the previous drag even after a cancellation that emits no mouseup.
+    if (
+        mouseConstraint.body &&
+        pressed &&
+        (mouseConstraint._disposeMouse || mouse.sourceEvents.mouseup)
+    ) {
         releaseBody(mouseConstraint);
         if (!mouseConstraint._engine) return;
     } else if (mouseConstraint.body && !bodies.includes(mouseConstraint.body)) {
