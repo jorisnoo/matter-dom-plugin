@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Removing a dragged body or its containing group ends the drag once. A replacement under the pointer stays put until the next press.
+
 ## [2.0.6] - 2027-01-01
 
 ### Fixed

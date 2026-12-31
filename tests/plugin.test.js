@@ -414,6 +414,45 @@ test("drag events report the parent and destroy removes the engine listener", ()
     assert.equal(events.length, 2);
 });
 
+test("removing a held body ends its drag without grabbing its replacement", () => {
+    const { engine, render } = scene();
+    const mc = mouseConstraint(engine);
+    const body = block(render);
+    const group = Composite.create();
+    const replacement = block(render, 300, 120);
+    Composite.add(engine.world, [body, group, mc]);
+    const events = [];
+    Events.on(mc, "startdrag enddrag", ({ name, body }) =>
+        events.push([name, body.id]),
+    );
+    Engine.update(engine);
+    Composite.move(engine.world, body, group);
+    Engine.update(engine);
+    assert.equal(mc.body, body);
+
+    const pos = { ...body.position };
+    Composite.remove(engine.world, group);
+    Composite.add(engine.world, replacement);
+    mc.mouse.position = { x: 300, y: 120 };
+    Engine.update(engine);
+    Engine.update(engine);
+    assert.equal(mc.body, null);
+    assert.equal(mc.constraint.bodyB, null);
+    assert.deepEqual(body.position, pos);
+    assert.equal(mc.mouse.button, 0);
+    assert.deepEqual(events, [
+        ["startdrag", body.id],
+        ["enddrag", body.id],
+    ]);
+
+    mc.mouse.button = -1;
+    Engine.update(engine);
+    mc.mouse.button = 0;
+    Engine.update(engine);
+    assert.equal(mc.body, replacement);
+    DomMouseConstraint.destroy(mc);
+});
+
 test("destroy during a drag releases the body once and removes a nested constraint", () => {
     const { engine, render } = scene();
     const body = block(render);

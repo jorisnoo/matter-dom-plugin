@@ -278,6 +278,18 @@ DomMouseConstraint.create = function (engine, options = {}) {
 DomMouseConstraint.update = function (mouseConstraint, bodies) {
     const { mouse, constraint } = mouseConstraint;
 
+    // A scene can replace a held body without releasing the pointer. Stop
+    // pulling it before the solver runs, and leave a borrowed mouse alone.
+    if (mouse.button !== 0 || mouse.sourceEvents.mousedown) {
+        mouseConstraint._waitForRelease = false;
+    }
+    if (mouseConstraint._waitForRelease) return;
+    if (mouseConstraint.body && !bodies.includes(mouseConstraint.body)) {
+        mouseConstraint._waitForRelease = mouse.button === 0;
+        releaseBody(mouseConstraint);
+        return;
+    }
+
     if (mouse.button === 0) {
         if (!constraint.bodyB) {
             for (let i = 0; i < bodies.length; i++) {
