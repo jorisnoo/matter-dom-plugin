@@ -94,7 +94,7 @@ mouse.element.removeEventListener('touchmove', mouse.mousemove);
 mouse.element.removeEventListener('touchend', mouse.mouseup);
 ```
 
-A drag follows the finger or mouse button that started it. Releasing it anywhere on the page ends the drag. If the browser cancels that touch, the constraint fires `enddrag` without a `mouseup`. If the page misses a mouse release, the next move with the primary button up ends the drag.
+A drag follows the finger or mouse button that started it, even outside the scene. Releasing it anywhere on the page ends the drag. If the browser cancels that touch, the constraint fires `enddrag` without a `mouseup`. If the page misses a mouse release, the next move with the primary button up ends the drag.
 
 Images, links and selected text inside a body's element follow the pointer like any other body: the constraint cancels the browser's own drag (`dragstart`) for them. Letting go of a dragged link over itself still counts as a click, so cancel that click in your own handler if a drag should not follow the link.
 
@@ -151,8 +151,21 @@ Circle and polygon `radius` and all `chamfer.radius` values are in **world units
 
 | Method | Description |
 |---|---|
-| `DomMouseConstraint.create(engine, options)` | Create a mouse constraint for DOM bodies. Accepts `{ mouse, constraint, element }`. |
+| `DomMouseConstraint.create(engine, options)` | Create a mouse constraint for DOM bodies. Accepts `{ mouse, constraint, element, grabAtPointer }`. |
 | `DomMouseConstraint.destroy(mouseConstraint)` | End any drag, remove the engine listener and world constraint, and detach DOM listeners installed by `create`. A mouse supplied by the caller or engine is left attached. Safe to call twice. |
+
+By default the constraint pulls from the centre of mass. In the development branch, set `grabAtPointer: true` to hold the point the user pressed, including on a compound body. Set `angularStiffness: 0` to let the free end swing under gravity.
+
+```js
+const drag = DomMouseConstraint.create(engine, {
+  element: document.querySelector('#scene'),
+  grabAtPointer: true,
+  constraint: { angularStiffness: 0 },
+});
+Composite.add(engine.world, drag);
+```
+
+Removing a held body from the world ends the drag on the next update. Moving it between groups in the same world preserves the drag.
 
 Events: `startdrag`, `enddrag`, `mousemove`, `mousedown`, `mouseup`.
 

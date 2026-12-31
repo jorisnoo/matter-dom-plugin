@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- Set `grabAtPointer: true` to hold a body where it was pressed. The default still pulls from the centre.
+
 ### Fixed
 
+- A fast drag selects the body under the initial press and keeps following the mouse outside the scene.
 - Removing a dragged body or its containing group ends the drag once. A replacement under the pointer stays put until the next press.
 
 ## [2.0.6] - 2027-01-01

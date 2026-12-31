@@ -55,6 +55,8 @@ export interface DomBodyOptions extends BodyOptions {
 export interface DomMouseConstraintOptions {
     mouse?: Mouse;
     element?: HTMLElement;
+    /** Hold the body at the press location. Defaults to the centre of mass. */
+    grabAtPointer?: boolean;
     constraint?: Partial<ConstraintOptions>;
     collisionFilter?: Partial<{ category: number; mask: number; group: number }>;
 }
@@ -64,6 +66,7 @@ export interface DomMouseConstraintInstance {
     mouse: Mouse;
     element: HTMLElement | null;
     body: Body | null;
+    grabAtPointer: boolean;
     constraint: Constraint;
     collisionFilter: CollisionFilter;
 }

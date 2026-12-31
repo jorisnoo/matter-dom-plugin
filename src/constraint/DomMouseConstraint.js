@@ -91,15 +91,19 @@ const watchPress = (mouseConstraint, element) => {
         }
     };
     const mousemove = (event) => {
-        // The release was lost, for example to another window or a native
-        // drag. Browsers that do not report buttons are left alone.
-        if (
-            mouse.button === 0 &&
-            activeTouchId(mouseConstraint) === null &&
-            event.buttons !== undefined &&
-            !(event.buttons & 1)
-        ) {
+        if (mouse.button !== 0 || activeTouchId(mouseConstraint) !== null) {
+            return;
+        }
+        if (event.buttons !== undefined && !(event.buttons & 1)) {
+            // The release was lost to another window or a native drag.
             cancelPress(mouse);
+        } else if (
+            (mouseConstraint.body || mouse.sourceEvents.mousedown) &&
+            !event.composedPath().includes(element)
+        ) {
+            // A fast pointer can outrun the element. Moves inside the scene
+            // already reach Matter through its own listener.
+            mouse.mousemove(event);
         }
     };
     const dragstart = (event) => {
@@ -241,6 +245,7 @@ DomMouseConstraint.create = function (engine, options = {}) {
         mouse,
         element: element ?? null,
         body: null,
+        grabAtPointer: false,
         constraint,
         collisionFilter: {
             category: 0x0001,
@@ -278,13 +283,18 @@ DomMouseConstraint.create = function (engine, options = {}) {
 DomMouseConstraint.update = function (mouseConstraint, bodies) {
     const { mouse, constraint } = mouseConstraint;
 
-    // A scene can replace a held body without releasing the pointer. Stop
-    // pulling it before the solver runs, and leave a borrowed mouse alone.
-    if (mouse.button !== 0 || mouse.sourceEvents.mousedown) {
+    // A release and the next press may arrive within the same engine tick.
+    const pressed = mouse.sourceEvents.mousedown;
+    if (mouse.button !== 0 || pressed) {
         mouseConstraint._waitForRelease = false;
     }
     if (mouseConstraint._waitForRelease) return;
-    if (mouseConstraint.body && !bodies.includes(mouseConstraint.body)) {
+    if (mouseConstraint.body && pressed && mouse.sourceEvents.mouseup) {
+        releaseBody(mouseConstraint);
+        if (!mouseConstraint._engine) return;
+    } else if (mouseConstraint.body && !bodies.includes(mouseConstraint.body)) {
+        // A scene can replace a held body without releasing the pointer.
+        // Avoid grabbing its replacement or changing a borrowed mouse.
         mouseConstraint._waitForRelease = mouse.button === 0;
         releaseBody(mouseConstraint);
         return;
@@ -292,6 +302,10 @@ DomMouseConstraint.update = function (mouseConstraint, bodies) {
 
     if (mouse.button === 0) {
         if (!constraint.bodyB) {
+            // A press and a move can both arrive before the first tick.
+            const press = pressed
+                ? (mouse.mousedownPosition ?? mouse.position)
+                : mouse.position;
             for (let i = 0; i < bodies.length; i++) {
                 const candidate = bodies[i];
                 const parts =
@@ -313,26 +327,28 @@ DomMouseConstraint.update = function (mouseConstraint, bodies) {
                 }
 
                 const viewToWorld = dom.render.mapping.viewToWorld;
-                const mousePositionInWorld = viewToWorld(mouse.position);
+                const hit = viewToWorld(press);
 
                 if (
-                    !Bounds.contains(candidate.bounds, mousePositionInWorld) ||
+                    !Bounds.contains(candidate.bounds, hit) ||
                     !parts.some(
                         (part) =>
                             (candidate.Dom?.element || part.Dom?.element) &&
-                            Vertices.contains(
-                                part.vertices,
-                                mousePositionInWorld,
-                            ),
+                            Vertices.contains(part.vertices, hit),
                     )
                 ) {
                     continue;
                 }
 
                 mouseConstraint._viewToWorld = viewToWorld;
-                constraint.pointA = mousePositionInWorld;
+                constraint.pointA = viewToWorld(mouse.position);
                 constraint.bodyB = mouseConstraint.body = candidate;
-                constraint.pointB = { x: 0, y: 0 };
+                constraint.pointB = mouseConstraint.grabAtPointer
+                    ? {
+                          x: hit.x - candidate.position.x,
+                          y: hit.y - candidate.position.y,
+                      }
+                    : { x: 0, y: 0 };
                 constraint.angleB = candidate.angle;
 
                 Sleeping.set(candidate, false);
