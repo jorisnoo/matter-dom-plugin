@@ -414,6 +414,45 @@ test("drag events report the parent and destroy removes the engine listener", ()
     assert.equal(events.length, 2);
 });
 
+test("removing a held body ends its drag without grabbing its replacement", () => {
+    const { engine, render } = scene();
+    const mc = mouseConstraint(engine);
+    const body = block(render);
+    const group = Composite.create();
+    const replacement = block(render, 300, 120);
+    Composite.add(engine.world, [body, group, mc]);
+    const events = [];
+    Events.on(mc, "startdrag enddrag", ({ name, body }) =>
+        events.push([name, body.id]),
+    );
+    Engine.update(engine);
+    Composite.move(engine.world, body, group);
+    Engine.update(engine);
+    assert.equal(mc.body, body);
+
+    const pos = { ...body.position };
+    Composite.remove(engine.world, group);
+    Composite.add(engine.world, replacement);
+    mc.mouse.position = { x: 300, y: 120 };
+    Engine.update(engine);
+    Engine.update(engine);
+    assert.equal(mc.body, null);
+    assert.equal(mc.constraint.bodyB, null);
+    assert.deepEqual(body.position, pos);
+    assert.equal(mc.mouse.button, 0);
+    assert.deepEqual(events, [
+        ["startdrag", body.id],
+        ["enddrag", body.id],
+    ]);
+
+    mc.mouse.button = -1;
+    Engine.update(engine);
+    mc.mouse.button = 0;
+    Engine.update(engine);
+    assert.equal(mc.body, replacement);
+    DomMouseConstraint.destroy(mc);
+});
+
 test("destroy during a drag releases the body once and removes a nested constraint", () => {
     const { engine, render } = scene();
     const body = block(render);
@@ -681,19 +720,92 @@ test("a drag ends when the release misses the scene or the touch is cancelled", 
     }
 });
 
-function dragScene(t) {
+function dragScene(t, options = {}) {
     browserGlobals(t);
     const { engine, render } = scene();
     const body = block(render);
     Composite.add(engine.world, body);
     const target = new MouseTarget();
-    const mc = DomMouseConstraint.create(engine, { element: target });
+    const mc = DomMouseConstraint.create(engine, {
+        element: target,
+        ...options,
+    });
     t.after(() => DomMouseConstraint.destroy(mc));
     const events = [];
     Events.on(mc, "startdrag enddrag mouseup", ({ name }) => events.push(name));
     const tick = () => Events.trigger(engine, "beforeUpdate");
     return { target, mc, body, tick, events };
 }
+
+test("a quick drag picks at the press and follows the mouse outside the scene", (t) => {
+    for (const grabAtPointer of [false, true]) {
+        const { target, mc, body, tick } = dragScene(t, { grabAtPointer });
+        const move = (x, y) =>
+            target.ownerDocument.dispatchEvent(
+                pointer("mousemove", x, y, { buttons: 1 }),
+            );
+        target.dispatchEvent(pointer("mousedown", 138, 114));
+        move(720, 360);
+        tick();
+        assert.equal(mc.body, body);
+        assert.deepEqual(mc.constraint.pointA, { x: 120, y: 60 });
+        assert.deepEqual(
+            mc.constraint.pointB,
+            grabAtPointer ? { x: 3, y: -1 } : { x: 0, y: 0 },
+        );
+        move(900, 120);
+        tick();
+        assert.deepEqual(mc.constraint.pointA, { x: 150, y: 20 });
+        target.ownerDocument.dispatchEvent(pointer("mouseup", 900, 120));
+        tick();
+        move(780, 180);
+        tick();
+        assert.equal(mc.body, null);
+        assert.deepEqual(mc.mouse.position, { x: 900, y: 120 });
+    }
+});
+
+test("a release and a new press between ticks switch the held body", (t) => {
+    const { target, mc, body, tick, events } = dragScene(t);
+    const { render } = body.Dom;
+    const next = block(render, 300, 120);
+    Composite.add(render.engine.world, next);
+    target.dispatchEvent(pointer("mousedown"));
+    tick();
+    target.dispatchEvent(pointer("mouseup"));
+    target.dispatchEvent(pointer("mousedown", 300, 120));
+    tick();
+    assert.equal(mc.body, next);
+    assert.deepEqual(events, ["startdrag", "enddrag", "startdrag", "mouseup"]);
+});
+
+test("a new touch after cancellation can pick another body before the next tick", (t) => {
+    const { target, mc, body, tick, events } = dragScene(t);
+    const { render } = body.Dom;
+    const next = block(render, 300, 120);
+    Composite.add(render.engine.world, next);
+    target.dispatchEvent(touch("touchstart", 120, 120, 1));
+    tick();
+    target.dispatchEvent(touch("touchcancel", 120, 120, 1));
+    target.dispatchEvent(touch("touchstart", 300, 120, 2));
+    tick();
+    assert.equal(mc.body, next);
+    assert.deepEqual(events, ["startdrag", "enddrag", "startdrag"]);
+});
+
+test("a pointer grab measures the offset from the compound parent", () => {
+    const { engine, render } = scene();
+    const compound = Body.create({
+        parts: [block(render), block(render, 300, 120)],
+    });
+    Body.rotate(compound, Math.PI / 2);
+    const mc = mouseConstraint(engine, 210, 30, { grabAtPointer: true });
+    DomMouseConstraint.update(mc, [compound]);
+    assert.equal(mc.body, compound);
+    assert.deepEqual(mc.constraint.pointB, { x: 0, y: -15 });
+    assert.equal(mc.constraint.angleB, compound.angle);
+    DomMouseConstraint.destroy(mc);
+});
 
 test("a touch drag survives mouse movement and release elsewhere on the page", (t) => {
     const { target, mc, body, tick, events } = dragScene(t);
